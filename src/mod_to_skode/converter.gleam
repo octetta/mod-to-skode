@@ -524,7 +524,7 @@ pub fn default_options() -> ConvertOptions {
   ConvertOptions(
     stereo_mode: StereoHeadphone,
     layout: LayoutUnrolled,
-    automation_lanes: False,
+    automation_lanes: True,
   )
 }
 
@@ -646,9 +646,7 @@ pub fn convert_with_options(
           True ->
             "# === AUTOMATION DEFINITIONS ===\n"
             <> "[ param target 0.0, param dur 0.12, ramp bend target dur, end ] 100 auto!\n"
-            <> "[ param target 0.0, param dur 0.12, ramp amp target dur, end ] 101 auto!\n"
-            <> "[ param qdur 0.05, param hdur 0.10, param pmax 0.05, param pmin -0.05, ramp bend pmax in qdur quadratic, ramp bend pmin in hdur quadratic, ramp bend 0.0 in qdur quadratic, loop 0 0, end ] 102 auto!\n"
-            <> "[ param qdur 0.05, param hdur 0.10, param amax 0.0, param amin -6.0, ramp amp amax in qdur quadratic, ramp amp amin in hdur quadratic, ramp amp 0.0 in qdur quadratic, loop 0 0, end ] 103 auto!\n\n"
+            <> "[ param target 0.0, param dur 0.12, ramp amp target dur, end ] 101 auto!\n\n"
           False -> ""
         },
       ]
@@ -659,7 +657,7 @@ pub fn convert_with_options(
           let c_str = int.to_string(c)
           let lfo_str = int.to_string(c + nch)
           let aa_cmds = case options.automation_lanes {
-            True -> " 0 100 aa; 1 101 aa; 2 102 aa; 3 103 aa"
+            True -> "; 0 100 aa; 1 101 aa"
             False -> ""
           }
           "v"
@@ -2115,7 +2113,7 @@ fn process_single_channel(
   let is_porta = note.effect == 0x1 || note.effect == 0x2 || note.effect == 0x3
   let is_vol_slide =
     note.effect == 0xA || note.effect == 0x5 || note.effect == 0x6
-  let is_vibrato = note.effect == 0x4 || note.effect == 0x6
+  let _is_vibrato = note.effect == 0x4 || note.effect == 0x6
   let row_dur_s = int.to_float(cur_speed) *. 2.5 /. int.to_float(cur_tempo)
 
   let #(auto_cmds, init_decimate_fb, init_decimate_vol) = case
@@ -2157,38 +2155,16 @@ fn process_single_channel(
         }
         False -> #(a_cmds, old_vol)
       }
-      let a_cmds = case is_vibrato && ch_vol_slide.vib_depth > 0 {
-        True -> {
-          // Lane 2: auto! 102 vibrato LFO on bend
-          // Quarter-cycle duration T * 0.25 = (1.28 / speed) * 0.25 = 0.32 / speed
-          let spd = int.max(1, ch_vol_slide.vib_speed)
-          let qdur = 0.32 /. int.to_float(spd)
-          let hdur = qdur *. 2.0
-          let bend_delta = int.to_float(ch_vol_slide.vib_depth) *. 0.00337
-          let p2 =
-            "2 0 "
-            <> format_float(qdur, 3)
-            <> " av; 2 1 "
-            <> format_float(hdur, 3)
-            <> " av; 2 2 "
-            <> format_float(bend_delta, 3)
-            <> " av; 2 3 "
-            <> format_float(0.0 -. bend_delta, 3)
-            <> " av; 2 as"
-          [p2, ..a_cmds]
-        }
-        False -> a_cmds
-      }
       #(list.reverse(a_cmds), fb_start, vol_start)
     }
     False -> #([], ch_vol_slide.current_fb, old_vol)
   }
 
-  // Filter tick records when automation handled the continuous ramps/vibrato
+  // Filter tick records when automation handled the continuous ramps
   let filtered_tick_records = case options.automation_lanes {
     True -> {
       list.map(tick_records, fn(r) {
-        let r_fb = case is_porta || is_vibrato {
+        let r_fb = case is_porta {
           True -> init_decimate_fb
           False -> r.fb
         }
