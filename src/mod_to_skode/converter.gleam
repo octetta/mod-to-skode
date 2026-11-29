@@ -524,7 +524,7 @@ pub fn default_options() -> ConvertOptions {
   ConvertOptions(
     stereo_mode: StereoHeadphone,
     layout: LayoutUnrolled,
-    automation_lanes: True,
+    automation_lanes: False,
   )
 }
 
