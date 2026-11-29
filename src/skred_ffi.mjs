@@ -135,16 +135,21 @@ export async function initWorkletEngine() {
           }
         } else if (data.type === "error") {
           console.error("[mod-to-skode] AudioWorklet processor error:", data.error);
-          useWorklet = false;
-          workletReady = false;
-          workletFailed = true;
-          ensureEngineRunning();
-          if (isPlaybackActive && loadedZipData) {
-            const M = getWasmModule();
-            if (M && M.FS) {
-              try { M.FS.writeFile("/song.zip", loadedZipData); } catch (e) {}
-              executeSkredCommand("[/song.zip] %z; y0 yc1; V" + currentMasterVolume + "; play;");
-              if (loadedInitialStep > 0) seekToStep(loadedInitialStep, activeSongNumChannels);
+          appendReplOutput("err", data.error);
+          // Do not kill the worklet node on minor command errors so the REPL remains responsive!
+          // Only fall back to main thread if the worklet context actually died or failed to initialize
+          if (!workletReady) {
+            useWorklet = false;
+            workletReady = false;
+            workletFailed = true;
+            ensureEngineRunning();
+            if (isPlaybackActive && loadedZipData) {
+              const M = getWasmModule();
+              if (M && M.FS) {
+                try { M.FS.writeFile("/song.zip", loadedZipData); } catch (e) {}
+                executeSkredCommand("[/song.zip] %z; y0 yc1; V" + currentMasterVolume + "; play;");
+                if (loadedInitialStep > 0) seekToStep(loadedInitialStep, activeSongNumChannels);
+              }
             }
           }
         }
