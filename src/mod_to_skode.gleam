@@ -323,6 +323,7 @@ pub fn update(model: Model, msg: Msg) -> #(Model, Effect(Msg)) {
               converter.ConvertOptions(
                 stereo_mode: model.stereo_mode,
                 layout: converter.LayoutUnrolled,
+                automation_lanes: True,
               ),
             )
           {
@@ -379,6 +380,7 @@ pub fn update(model: Model, msg: Msg) -> #(Model, Effect(Msg)) {
               converter.ConvertOptions(
                 stereo_mode: model.stereo_mode,
                 layout: converter.LayoutUnrolled,
+                automation_lanes: True,
               ),
             )
           {
@@ -560,6 +562,7 @@ pub fn update(model: Model, msg: Msg) -> #(Model, Effect(Msg)) {
               converter.ConvertOptions(
                 stereo_mode: model.stereo_mode,
                 layout: converter.LayoutUnrolled,
+                automation_lanes: True,
               ),
             )
           {
@@ -683,6 +686,7 @@ pub fn update(model: Model, msg: Msg) -> #(Model, Effect(Msg)) {
               converter.ConvertOptions(
                 stereo_mode: model.stereo_mode,
                 layout: converter.LayoutUnrolled,
+                automation_lanes: True,
               ),
             )
           {

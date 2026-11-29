@@ -513,11 +513,19 @@ pub type LayoutMode {
 }
 
 pub type ConvertOptions {
-  ConvertOptions(stereo_mode: StereoMode, layout: LayoutMode)
+  ConvertOptions(
+    stereo_mode: StereoMode,
+    layout: LayoutMode,
+    automation_lanes: Bool,
+  )
 }
 
 pub fn default_options() -> ConvertOptions {
-  ConvertOptions(stereo_mode: StereoHeadphone, layout: LayoutUnrolled)
+  ConvertOptions(
+    stereo_mode: StereoHeadphone,
+    layout: LayoutUnrolled,
+    automation_lanes: True,
+  )
 }
 
 pub fn get_channel_pan(c: Int, mode: StereoMode) -> String {
@@ -634,6 +642,15 @@ pub fn convert_with_options(
         )
           <> "\n",
         "DL 1 0 0 0 0 15 10\n",
+        case options.automation_lanes {
+          True ->
+            "# === AUTOMATION DEFINITIONS ===\n"
+            <> "[ param target 0.0, param dur 0.12, ramp bend target dur, end ] 100 auto!\n"
+            <> "[ param target 0.0, param dur 0.12, ramp amp target dur, end ] 101 auto!\n"
+            <> "[ param qdur 0.05, param hdur 0.10, param pmax 0.05, param pmin -0.05, ramp bend pmax in qdur quadratic, ramp bend pmin in hdur quadratic, ramp bend 0.0 in qdur quadratic, loop 0 0, end ] 102 auto!\n"
+            <> "[ param qdur 0.05, param hdur 0.10, param amax 0.0, param amin -6.0, ramp amp amax in qdur quadratic, ramp amp amin in hdur quadratic, ramp amp 0.0 in qdur quadratic, loop 0 0, end ] 103 auto!\n\n"
+          False -> ""
+        },
       ]
 
       let voice_inits =
@@ -641,13 +658,19 @@ pub fn convert_with_options(
           let pan = get_channel_pan(c, options.stereo_mode)
           let c_str = int.to_string(c)
           let lfo_str = int.to_string(c + nch)
+          let aa_cmds = case options.automation_lanes {
+            True -> " 0 100 aa; 1 101 aa; 2 102 aa; 3 103 aa"
+            False -> ""
+          }
           "v"
           <> c_str
           <> " [ch "
           <> int.to_string(c + 1)
           <> "] vt w0 m0 p"
           <> pan
-          <> " t0,0,1,0 s0.002,1 g0.001,2 g0 fbp24 a-100 F-1 A-1\n"
+          <> " t0,0,1,0 s0.002,1 g0.001,2 g0 fbp24 a-100 F-1 A-1"
+          <> aa_cmds
+          <> "\n"
           <> "v"
           <> lfo_str
           <> " [lfo "
@@ -705,6 +728,7 @@ pub fn convert_with_options(
       // Generate full unrolled timing and metrics
       let #(pattern_texts, _final_chans, total_duration, step_times) =
         generate_all_rows(
+          options,
           unrolled_rows,
           0,
           nch,
@@ -763,6 +787,7 @@ pub fn convert_with_options(
                 })
               let #(p_texts, _, _, _) =
                 generate_all_rows(
+                  options,
                   p_rows,
                   0,
                   nch,
@@ -1214,6 +1239,7 @@ fn build_cues_maps(
 }
 
 fn generate_all_rows(
+  options: ConvertOptions,
   rows: List(UnrolledRow),
   global_idx: Int,
   nch: Int,
@@ -1258,6 +1284,7 @@ fn generate_all_rows(
       // Process each channel 0..nch-1
       let #(updated_chans, ch_cmds_list) =
         process_channels(
+          options,
           notes,
           0,
           nch,
@@ -1374,6 +1401,7 @@ fn generate_all_rows(
       }
 
       generate_all_rows(
+        options,
         rest_rows,
         global_idx + 1,
         nch,
@@ -1543,6 +1571,7 @@ fn build_note_comment(note: Note, inst_map: Dict(Int, Instrument)) -> String {
 }
 
 fn process_channels(
+  options: ConvertOptions,
   notes: List(Note),
   c: Int,
   nch: Int,
@@ -1573,6 +1602,7 @@ fn process_channels(
 
       let #(new_ch, cmd_str, comment) =
         process_single_channel(
+          options,
           c,
           nch,
           global_idx,
@@ -1589,6 +1619,7 @@ fn process_channels(
 
       let updated_chans = dict.insert(chans, c, new_ch)
       process_channels(
+        options,
         notes,
         c + 1,
         nch,
@@ -1608,6 +1639,7 @@ fn process_channels(
 }
 
 fn process_single_channel(
+  options: ConvertOptions,
   c: Int,
   nch: Int,
   global_idx: Int,
@@ -1904,6 +1936,10 @@ fn process_single_channel(
     True -> {
       case ch_cut.vib_active {
         True -> {
+          let stop_vib_cmd = case options.automation_lanes {
+            True -> ["2 ap", ..cmds]
+            False -> cmds
+          }
           let #(ch_vib, cmds) = case
             float.absolute_value(ch_cut.current_fb -. base_fb) >=. 0.0005
           {
@@ -1912,9 +1948,9 @@ fn process_single_channel(
                 True -> "fb" <> format_float(base_fb, 3)
                 False -> "fb0"
               }
-              #(ChannelState(..ch_cut, current_fb: base_fb), [fb_cmd, ..cmds])
+              #(ChannelState(..ch_cut, current_fb: base_fb), [fb_cmd, ..stop_vib_cmd])
             }
-            False -> #(ch_cut, cmds)
+            False -> #(ch_cut, stop_vib_cmd)
           }
           #(ChannelState(..ch_vib, vib_active: False), cmds)
         }
@@ -2075,12 +2111,103 @@ fn process_single_channel(
       [],
     )
 
+  // Use Universal Automation Lanes for portamento / volume slides / vibrato if enabled
+  let is_porta = note.effect == 0x1 || note.effect == 0x2 || note.effect == 0x3
+  let is_vol_slide =
+    note.effect == 0xA || note.effect == 0x5 || note.effect == 0x6
+  let is_vibrato = note.effect == 0x4 || note.effect == 0x6
+  let row_dur_s = int.to_float(cur_speed) *. 2.5 /. int.to_float(cur_tempo)
+
+  let #(auto_cmds, init_decimate_fb, init_decimate_vol) = case
+    options.automation_lanes
+  {
+    True -> {
+      let a_cmds = []
+      let #(a_cmds, fb_start) = case
+        is_porta
+        && float.absolute_value(
+          ch_after_ticks.current_fb -. ch_vol_slide.current_fb,
+        )
+        >=. 0.0005
+      {
+        True -> {
+          // Lane 0: auto! 100 ramp bend target dur
+          let p0 =
+            "0 0 "
+            <> format_float(ch_after_ticks.current_fb, 3)
+            <> " av; 0 1 "
+            <> format_float(row_dur_s, 3)
+            <> " av; 0 as"
+          #([p0, ..a_cmds], ch_after_ticks.current_fb)
+        }
+        False -> #(a_cmds, ch_vol_slide.current_fb)
+      }
+      let #(a_cmds, vol_start) = case
+        is_vol_slide && ch_after_ticks.vol != old_vol
+      {
+        True -> {
+          // Lane 1: auto! 101 ramp amp target dur
+          let p1 =
+            "1 0 "
+            <> format_float(vol_to_db(ch_after_ticks.vol), 2)
+            <> " av; 1 1 "
+            <> format_float(row_dur_s, 3)
+            <> " av; 1 as"
+          #([p1, ..a_cmds], ch_after_ticks.vol)
+        }
+        False -> #(a_cmds, old_vol)
+      }
+      let a_cmds = case is_vibrato && ch_vol_slide.vib_depth > 0 {
+        True -> {
+          // Lane 2: auto! 102 vibrato LFO on bend
+          // Quarter-cycle duration T * 0.25 = (1.28 / speed) * 0.25 = 0.32 / speed
+          let spd = int.max(1, ch_vol_slide.vib_speed)
+          let qdur = 0.32 /. int.to_float(spd)
+          let hdur = qdur *. 2.0
+          let bend_delta = int.to_float(ch_vol_slide.vib_depth) *. 0.00337
+          let p2 =
+            "2 0 "
+            <> format_float(qdur, 3)
+            <> " av; 2 1 "
+            <> format_float(hdur, 3)
+            <> " av; 2 2 "
+            <> format_float(bend_delta, 3)
+            <> " av; 2 3 "
+            <> format_float(0.0 -. bend_delta, 3)
+            <> " av; 2 as"
+          [p2, ..a_cmds]
+        }
+        False -> a_cmds
+      }
+      #(list.reverse(a_cmds), fb_start, vol_start)
+    }
+    False -> #([], ch_vol_slide.current_fb, old_vol)
+  }
+
+  // Filter tick records when automation handled the continuous ramps/vibrato
+  let filtered_tick_records = case options.automation_lanes {
+    True -> {
+      list.map(tick_records, fn(r) {
+        let r_fb = case is_porta || is_vibrato {
+          True -> init_decimate_fb
+          False -> r.fb
+        }
+        let r_vol = case is_vol_slide {
+          True -> init_decimate_vol
+          False -> r.vol
+        }
+        TickRecord(..r, fb: r_fb, vol: r_vol)
+      })
+    }
+    False -> tick_records
+  }
+
   // Adaptive tick decimation to stay within budget
   let #(cand_cmds, final_fb) =
     decimate_ticks(
-      tick_records,
-      ch_vol_slide.current_fb,
-      old_vol,
+      filtered_tick_records,
+      init_decimate_fb,
+      init_decimate_vol,
       cursor_after_cut,
       1,
       cur_speed,
@@ -2088,7 +2215,8 @@ fn process_single_channel(
       retrig_cmd,
     )
 
-  let full_cmds = list.flatten([list.reverse(cmds), cand_cmds])
+  let full_cmds =
+    list.flatten([list.reverse(cmds), auto_cmds, cand_cmds])
   let final_ch = ChannelState(..ch_after_ticks, current_fb: final_fb)
   let comment = build_note_comment(note, inst_map)
 
