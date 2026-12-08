@@ -2131,11 +2131,11 @@ fn process_single_channel(
         True -> {
           // Lane 0: auto! 100 ramp bend target dur
           let p0 =
-            "0 0 "
+            "av0,0,"
             <> format_float(ch_after_ticks.current_fb, 3)
-            <> " av; 0 1 "
+            <> " av0,1,"
             <> format_float(row_dur_s, 3)
-            <> " av; 0 as"
+            <> " as0"
           #([p0, ..a_cmds], ch_after_ticks.current_fb)
         }
         False -> #(a_cmds, ch_vol_slide.current_fb)
@@ -2146,11 +2146,11 @@ fn process_single_channel(
         True -> {
           // Lane 1: auto! 101 ramp amp target dur
           let p1 =
-            "1 0 "
+            "av1,0,"
             <> format_float(vol_to_db(ch_after_ticks.vol), 2)
-            <> " av; 1 1 "
+            <> " av1,1,"
             <> format_float(row_dur_s, 3)
-            <> " av; 1 as"
+            <> " as1"
           #([p1, ..a_cmds], ch_after_ticks.vol)
         }
         False -> #(a_cmds, old_vol)
