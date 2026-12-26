@@ -129,6 +129,12 @@ export async function initWorkletEngine() {
           sendWorkletCommand("[resume]: Z3;");
         } else if (data.type === "events") {
           processBatchEvents(data.events);
+        } else if (data.type === "log_lines" && Array.isArray(data.lines)) {
+          for (const entry of data.lines) {
+            if (!entry || !entry.text) continue;
+            const kind = entry.cls === 2 ? "err" : "out";
+            appendReplOutput(kind, entry.text);
+          }
         } else if (data.type === "log") {
           if (data.text) {
             appendReplOutput("out", data.text);
