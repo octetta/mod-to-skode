@@ -1112,9 +1112,34 @@ export const MODARCHIVE_CATALOG = [
   { id: 59808, filename: "1990chip.mod", title: "1990 Chip", artist: "Walkman" }
 ];
 
+let shuffledCatalogQueue = [];
+let lastRandomTrackId = null;
+
+function nextShuffledTrack() {
+  if (shuffledCatalogQueue.length === 0) {
+    shuffledCatalogQueue = MODARCHIVE_CATALOG.slice();
+    for (let i = shuffledCatalogQueue.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      const tmp = shuffledCatalogQueue[i];
+      shuffledCatalogQueue[i] = shuffledCatalogQueue[j];
+      shuffledCatalogQueue[j] = tmp;
+    }
+    if (
+      shuffledCatalogQueue.length > 1 &&
+      shuffledCatalogQueue[shuffledCatalogQueue.length - 1].id === lastRandomTrackId
+    ) {
+      const tmp = shuffledCatalogQueue[0];
+      shuffledCatalogQueue[0] = shuffledCatalogQueue[shuffledCatalogQueue.length - 1];
+      shuffledCatalogQueue[shuffledCatalogQueue.length - 1] = tmp;
+    }
+  }
+  const track = shuffledCatalogQueue.pop();
+  lastRandomTrackId = track.id;
+  return track;
+}
+
 export function fetchRandomModArchive(onStart, onSuccess, onError) {
-  const index = Math.floor(Math.random() * MODARCHIVE_CATALOG.length);
-  const track = MODARCHIVE_CATALOG[index];
+  const track = nextShuffledTrack();
   const url = `https://api.modarchive.org/downloads.php?moduleid=${track.id}#${track.filename}`;
 
   if (onStart) {
